@@ -24,20 +24,52 @@ TRACE_PREVIEW_LIMIT = 1500
 
 
 def _get_llm() -> ChatOpenAI:
-    api_key = os.getenv("OPENAI_API_KEY")
+    """
+    Configure the LLM via environment variables so you can switch
+    providers/models without touching this file.
+
+    Supported env vars:
+    - LLM_PROVIDER: "huggingface" (default) or "openai"
+    - OPENAI_API_KEY: required for all providers (used as auth token)
+    - HF_BASE_URL: optional, defaults to "https://router.huggingface.co/v1"
+    - HF_MODEL: optional, defaults to "openai/gpt-oss-20b:groq"
+    - HF_BILL_TO: optional, used for "X-HF-Bill-To" header
+    - OPENAI_MODEL: optional, defaults to "gpt-4o-mini"
+    """
+    api_key = os.getenv("API_KEY")
     if not api_key:
         raise HTTPException(
             status_code=500,
-            detail="OPENAI_API_KEY is not set. Create a .env file or export the variable before starting the app.",
+            detail=(
+                "OPENAI_API_KEY is not set. Create a .env file or export the "
+                "variable before starting the app."
+            ),
         )
 
+    provider = (os.getenv("LLM_PROVIDER") or "huggingface").lower()
+
+    if provider == "openai":
+        # Direct OpenAI usage (no custom base_url)
+        return ChatOpenAI(
+            model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
+            api_key=api_key,
+            streaming=True,
+            max_tokens=4096,
+        )
+
+    # Default: Hugging Face router
+    hf_base_url = os.getenv("HF_BASE_URL", "https://router.huggingface.co/v1")
+    hf_model = os.getenv("HF_MODEL", "openai/gpt-oss-20b:groq")
+    hf_bill_to = os.getenv("HF_BILL_TO")
+    
+    default_headers = {}
+    if hf_bill_to:
+        default_headers["X-HF-Bill-To"] = hf_bill_to
+
     return ChatOpenAI(
-        # base_url="https://router.huggingface.co/v1",
-        # model="openai/gpt-oss-20b:groq",
-        # default_headers={
-        #     "X-HF-Bill-To": "org"
-        # },
-        model="gpt-4o-mini",
+        base_url=hf_base_url,
+        model=hf_model,
+        default_headers=default_headers or None,
         api_key=api_key,
         streaming=True,
         max_tokens=4096,
